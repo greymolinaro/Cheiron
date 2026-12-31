@@ -1,0 +1,6 @@
+{
+  "name": "Cheiron — Repositorio y Licencias",
+  "description": "Plataforma autenticada de gestión de código fuente protegido, análisis de hardware encriptado, compilación vinculada por procesador y control de licencias.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
