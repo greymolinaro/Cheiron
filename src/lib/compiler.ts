@@ -172,34 +172,6 @@ def main():
     if geo:
         print(f"Ubicación aproximada: {geo}")
 
-    department = ""
-    area = ""
-    description = ""
-    profession = ""
-    medical_specialty = ""
-    facility_type = ""
-    active_users_estimate = 1
-    marketing_consent = False
-
-    if sys.stdin.isatty():
-        print("\\nDatos opcionales del equipo (Enter para omitir):")
-        department = input("  Departamento o servicio: ").strip()
-        area = input("  Área o unidad clínica: ").strip()
-        description = input("  Descripción del equipo: ").strip()
-        print("\\n--- Perfil profesional clínico (opcional, con consentimiento) ---")
-        print("NO se recopilan datos de pacientes ni historias clínicas.")
-        print("Estos datos se usan para estadísticas agregadas y tips")
-        print("publicitarios exclusivamente en licencias gratuitas.")
-        ans = input("¿Acepta compartir su perfil profesional para estos fines? (s/N): ").strip().lower()
-        if ans in ("s", "si", "sí", "y", "yes"):
-            marketing_consent = True
-            profession = input("  Profesión (ej. Médico Especialista, Enfermería, Farmacia): ").strip()
-            medical_specialty = input("  Especialidad (ej. Medicina Crítica/UCI, Cardiología, Urgencias): ").strip()
-            facility_type = input("  Tipo de institución (Hospital, Clínica, Consultorio, Laboratorio): ").strip()
-            users_raw = input("  Usuarios estimados en este equipo [1]: ").strip()
-            if users_raw.isdigit():
-                active_users_estimate = max(1, int(users_raw))
-
     payload = {
         "cpuId": cpu_id,
         "hostname": hostname,
@@ -210,14 +182,6 @@ def main():
         "ramGb": ram_gb,
         "macHash": mac_hash,
         "geoLocation": geo,
-        "department": department,
-        "area": area,
-        "description": description,
-        "profession": profession,
-        "medicalSpecialty": medical_specialty,
-        "facilityType": facility_type,
-        "activeUsersEstimate": active_users_estimate,
-        "marketingConsent": marketing_consent,
     }
 
     envelope = _seal(payload, _T)
@@ -290,46 +254,21 @@ $sha = [System.Security.Cryptography.SHA256]::Create()
 $macHash = ([System.BitConverter]::ToString($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes("$macRaw")))).Replace("-","").ToLower().Substring(0,24)
 
 Write-Host "=============================================="
-Write-Host "  CHEIRON — Sonda de Registro (Windows)"
+Write-Host "  CHEIRON — Sonda de Hardware (Windows)"
 Write-Host "=============================================="
-$department = Read-Host "Departamento o servicio (opcional)"
-$area       = Read-Host "Área o unidad clínica (opcional)"
-$desc       = Read-Host "Descripción del equipo (opcional)"
-$profession = ""
-$specialty  = ""
-$facility   = ""
-$usersEst   = 1
-$consent    = $false
-Write-Host ""
-Write-Host "NO se recopilan datos de pacientes ni historias clínicas."
-$ans = Read-Host "¿Acepta compartir su perfil profesional para estadísticas y tips en licencias gratuitas? (s/N)"
-if ($ans -match '^(s|si|sí|y|yes)$') {
-  $consent    = $true
-  $profession = Read-Host "Profesión (ej. Médico Especialista, Enfermería, Farmacia)"
-  $specialty  = Read-Host "Especialidad (ej. Medicina Crítica/UCI, Cardiología, Urgencias)"
-  $facility   = Read-Host "Tipo de institución (Hospital, Clínica, Consultorio, Laboratorio)"
-  $uRaw       = Read-Host "Usuarios estimados en este equipo [1]"
-  if ($uRaw -match '^\d+$' -and [int]$uRaw -gt 0) { $usersEst = [int]$uRaw }
-}
+Write-Host "Equipo: $env:COMPUTERNAME | SO: $($os.Caption) $($os.Version) ($env:PROCESSOR_ARCHITECTURE)"
+Write-Host "RAM: $ramGb GB | Procesador: $($cpu.Name)"
 
 $payload = @{
-  cpuId               = $cpuId
-  hostname            = $env:COMPUTERNAME
-  osName              = $os.Caption
-  osVersion           = $os.Version
-  architecture        = $env:PROCESSOR_ARCHITECTURE
-  cpuModel            = $cpu.Name
-  ramGb               = "$ramGb"
-  macHash             = $macHash
-  geoLocation         = ""
-  department          = $department
-  area                = $area
-  description         = $desc
-  profession          = $profession
-  medicalSpecialty    = $specialty
-  facilityType        = $facility
-  activeUsersEstimate = $usersEst
-  marketingConsent    = $consent
+  cpuId        = $cpuId
+  hostname     = $env:COMPUTERNAME
+  osName       = $os.Caption
+  osVersion    = $os.Version
+  architecture = $env:PROCESSOR_ARCHITECTURE
+  cpuModel     = $cpu.Name
+  ramGb        = "$ramGb"
+  macHash      = $macHash
+  geoLocation  = ""
 } | ConvertTo-Json -Compress
 
 $rawBytes = [System.Text.Encoding]::UTF8.GetBytes($payload)
@@ -406,27 +345,6 @@ try:
             ram_gb = f"{round(int(mem) / (1024 ** 3), 1)}"
 except Exception:
     pass
-dept = input("Departamento (opcional): ").strip() if os.isatty(0) else ""
-area = input("Área o unidad (opcional): ").strip() if os.isatty(0) else ""
-desc = input("Descripción (opcional): ").strip() if os.isatty(0) else ""
-profession = ""
-medical_specialty = ""
-facility_type = ""
-active_users_estimate = 1
-marketing_consent = False
-if os.isatty(0):
-    print("\\n--- Perfil profesional clínico (opcional, con consentimiento) ---")
-    print("NO se recopilan datos de pacientes ni historias clínicas.")
-    print("Se utiliza para estadísticas agregadas y tips publicitarios solo en licencias gratuitas.")
-    ans = input("¿Acepta compartir su perfil profesional para estos fines? (s/N): ").strip().lower()
-    if ans in ("s", "si", "sí", "y", "yes"):
-        marketing_consent = True
-        profession = input("Profesión (ej. Médico Especialista, Enfermería): ").strip()
-        medical_specialty = input("Especialidad (ej. Medicina Crítica/UCI, Cardiología): ").strip()
-        facility_type = input("Tipo de institución (Hospital, Clínica, Consultorio): ").strip()
-        u_raw = input("Usuarios estimados en este equipo [1]: ").strip()
-        if u_raw.isdigit():
-            active_users_estimate = max(1, int(u_raw))
 payload = {
     "cpuId": cpu_id,
     "hostname": socket.gethostname(),
@@ -437,14 +355,6 @@ payload = {
     "ramGb": ram_gb,
     "macHash": hashlib.sha256(str(uuid.getnode()).encode()).hexdigest()[:24],
     "geoLocation": "",
-    "department": dept,
-    "area": area,
-    "description": desc,
-    "profession": profession,
-    "medicalSpecialty": medical_specialty,
-    "facilityType": facility_type,
-    "activeUsersEstimate": active_users_estimate,
-    "marketingConsent": marketing_consent,
 }
 raw = json.dumps(payload).encode("utf-8")
 key = hashlib.sha256(token.encode("utf-8")).digest()
@@ -735,14 +645,16 @@ export function compileProtectedArtifact(opts: CompileOptions): {
 # -*- coding: utf-8 -*-
 # Empaquetado protegido generado por Cheiron (${opts.machineCode})
 import base64 as _b64, hashlib as _hl, json as _js, os as _os, platform as _pf
-import re as _re, subprocess as _sp, sys as _sy, time as _tm, urllib.request as _ur, uuid as _uu
+import re as _re, subprocess as _sp, sys as _sy, threading as _th, time as _tm
+import urllib.request as _ur, uuid as _uu
 
 _CH_K = ${JSON.stringify(keyBytes)}
 _CH_URLS = ${JSON.stringify(urlXorList)}
 _CH_L = ${JSON.stringify(licXor)}
 _CH_H1 = ${JSON.stringify(cpuHalf1)}
 _CH_H2 = ${JSON.stringify(cpuHalf2)}
-${cacheVar} = {"ok": False, "ts": 0.0}
+_CH_SRV_INTERVAL = 900.0  # Revalidación remota menos frecuente (15 min)
+${cacheVar} = {"ok": False, "ts": 0.0, "user": {}, "hb_started": False}
 
 def _ch_x(_a):
     return bytes(_b ^ _CH_K[_i % len(_CH_K)] for _i, _b in enumerate(_a)).decode("utf-8")
@@ -780,20 +692,8 @@ def _ch_block(_reason):
     _sy.stderr.write("=" * 62 + "\\n")
     raise SystemExit(99)
 
-def ${guardFn}(_checkpoint="arranque", _force=False):
-    _now = _tm.monotonic()
-    if not _force and ${cacheVar}["ok"] and (_now - ${cacheVar}["ts"] < 180.0):
-        return True
-    _raw_cpu = _ch_cpu()
-    _local_hash = _hl.sha256(f"cheiron-cpu::{_raw_cpu.strip().upper()}".encode("utf-8")).hexdigest()
-    _expected = _ch_x(_CH_H1) + _ch_x(_CH_H2)
-    if _local_hash != _expected:
-        _ch_block("Violación de hardware: procesador no autorizado para esta compilación.")
-    _body = _js.dumps({
-        "licenseKey": _ch_x(_CH_L),
-        "cpuId": _raw_cpu,
-        "checkpoint": _checkpoint,
-    }).encode("utf-8")
+def _ch_send_verify(_payload_dict):
+    _body = _js.dumps(_payload_dict).encode("utf-8")
     _last_denied = None
     for _idx, _enc_url in enumerate(_CH_URLS):
         _timeout = 3 if (len(_CH_URLS) > 1 and _idx == 0) else 8
@@ -801,18 +701,11 @@ def ${guardFn}(_checkpoint="arranque", _force=False):
             _req = _ur.Request(
                 _ch_x(_enc_url),
                 data=_body,
-                headers={"Content-Type": "application/json", "User-Agent": "CheironRuntime/1.0"},
+                headers={"Content-Type": "application/json", "User-Agent": "CheironRuntime/2.0"},
                 method="POST",
             )
             with _ur.urlopen(_req, timeout=_timeout) as _resp:
-                _data = _js.loads(_resp.read().decode("utf-8"))
-                if not _data.get("allow", False):
-                    _ch_block(_data.get("reason", "Licencia inactiva o revocada en el servidor Cheiron."))
-                ${cacheVar}["ok"] = True
-                ${cacheVar}["ts"] = _now
-                return True
-        except SystemExit:
-            raise
+                return _js.loads(_resp.read().decode("utf-8"))
         except _ur.HTTPError as _he:
             try:
                 _err_data = _js.loads(_he.read().decode("utf-8"))
@@ -820,16 +713,88 @@ def ${guardFn}(_checkpoint="arranque", _force=False):
             except Exception:
                 _last_denied = None
             if _he.code in (401, 403) and _last_denied:
-                _ch_block(_last_denied)
+                return {"allow": False, "reason": _last_denied}
         except Exception:
             continue
-    _ch_block(_last_denied or "No se pudo validar el estado de la licencia con el servidor Cheiron.")
+    return {"allow": False, "reason": _last_denied or "No se pudo validar el estado de la licencia con el servidor Cheiron."}
+
+def ${guardFn}(_checkpoint="arranque", _force=False, user_email="", user_name="", profession="", specialty="", session_event=""):
+    _now = _tm.monotonic()
+    # 1. Comparación LOCAL rápida en cada verificación contra el ID incrustado del sondaje
+    _raw_cpu = _ch_cpu()
+    _local_hash = _hl.sha256(f"cheiron-cpu::{_raw_cpu.strip().upper()}".encode("utf-8")).hexdigest()
+    _expected = _ch_x(_CH_H1) + _ch_x(_CH_H2)
+    if _local_hash != _expected:
+        _ch_block("Violación de hardware: procesador no autorizado para esta compilación.")
+    _u = ${cacheVar}["user"]
+    if user_email:
+        _u = {
+            "userEmail": str(user_email).strip(),
+            "userName": str(user_name or _u.get("userName", "")).strip(),
+            "profession": str(profession or _u.get("profession", "")).strip(),
+            "medicalSpecialty": str(specialty or _u.get("medicalSpecialty", "")).strip(),
+        }
+        ${cacheVar}["user"] = _u
+    _has_new_user = bool(user_email)
+    # 2. Comparación REMOTA menos frecuente contra el servidor Cheiron
+    if not _force and not _has_new_user and not session_event and ${cacheVar}["ok"] and (_now - ${cacheVar}["ts"] < _CH_SRV_INTERVAL):
+        return True
+    _evt = session_event or ("user_login" if _has_new_user else ("startup" if "arranque" in str(_checkpoint).lower() else "heartbeat"))
+    _payload = {
+        "licenseKey": _ch_x(_CH_L),
+        "cpuId": _raw_cpu,
+        "checkpoint": _checkpoint,
+        "sessionEvent": _evt,
+    }
+    if _u.get("userEmail"):
+        _payload.update(_u)
+    _data = _ch_send_verify(_payload)
+    if not _data.get("allow", False):
+        _ch_block(_data.get("reason", "Licencia inactiva o revocada en el servidor Cheiron."))
+    ${cacheVar}["ok"] = True
+    ${cacheVar}["ts"] = _now
+    return True
+
+def _ch_hb_loop():
+    while True:
+        _tm.sleep(_CH_SRV_INTERVAL)
+        if ${cacheVar}["user"].get("userEmail"):
+            try:
+                ${guardFn}("heartbeat_usuario", _force=True, session_event="heartbeat")
+            except SystemExit:
+                _os._exit(99)
+            except Exception:
+                pass
+
+def _ch_user_access(user_email, profession="", user_name="", specialty=""):
+    _res = ${guardFn}("acceso_usuario", _force=True, user_email=user_email, user_name=user_name, profession=profession, specialty=specialty, session_event="user_login")
+    if not ${cacheVar}["hb_started"]:
+        ${cacheVar}["hb_started"] = True
+        _th.Thread(target=_ch_hb_loop, daemon=True).start()
+    return _res
+
+def _ch_user_logout(user_email=""):
+    _target_email = str(user_email or ${cacheVar}["user"].get("userEmail", "")).strip()
+    if not _target_email:
+        return
+    try:
+        _ch_send_verify({
+            "licenseKey": _ch_x(_CH_L),
+            "cpuId": _ch_cpu(),
+            "checkpoint": "cierre_sesion",
+            "sessionEvent": "logout",
+            "userEmail": _target_email,
+        })
+    except Exception:
+        pass
+    if ${cacheVar}["user"].get("userEmail") == _target_email:
+        ${cacheVar}["user"] = {}
 
 # Alias de compatibilidad en caso de invocación dinámica
 _ch_g_verify = ${guardFn}
 
-# --- Verificación obligatoria en arranque ---
-${guardFn}("arranque", _force=True)
+# --- Verificación obligatoria en arranque (ID único del procesador) ---
+${guardFn}("arranque", _force=True, session_event="startup")
 
 # --- Código fuente protegido del segmento: ${opts.segmentName} ---
 # Puntos críticos configurados: ${opts.checkpoints.join(', ')}
@@ -867,19 +832,24 @@ pyinstaller --onefile --clean --name "${safeSlug}_${opts.machineCode.slice(-4)}"
     const _URLS=${JSON.stringify(urlXorList)};
     const _L=${JSON.stringify(licXor)};
     const _P=${JSON.stringify(encodedBody)};
-    const _C={ok:false,ts:0};
+    const _C={ok:false,ts:0,user:null};
     const _x=a=>new TextDecoder().decode(new Uint8Array(a.map((b,i)=>b^_K[i%_K.length])));
     const _fail=m=>{document.getElementById('_ch_msg').style.display='none';const e=document.getElementById('_ch_err');e.style.display='block';e.textContent='Ejecución bloqueada: '+m;};
-    async function _verify(cp,force){
+    async function _verify(cp,force,userInfo,sessionEvent){
       const now=Date.now();
-      if(!force && _C.ok && now-_C.ts<180000) return true;
+      if(userInfo && userInfo.userEmail){ _C.user = userInfo; }
+      if(!force && !userInfo && !sessionEvent && _C.ok && now-_C.ts<900000) return true;
       const cpuId = localStorage.getItem('_ch_bound_cpu') || ${JSON.stringify(opts.machineCode)};
+      const payload = Object.assign(
+        {licenseKey:_x(_L),cpuId,checkpoint:cp||'arranque_web',mode:'html_hash',sessionEvent:sessionEvent||(userInfo?'user_login':'heartbeat')},
+        _C.user || {}
+      );
       for(let i=0;i<_URLS.length;i++){
         try{
           const r = await fetch(_x(_URLS[i]), {
             method:'POST',
             headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({licenseKey:_x(_L),cpuId,checkpoint:cp||'arranque_web',mode:'html_hash'})
+            body:JSON.stringify(payload)
           });
           const d = await r.json();
           if(!d.allow){ throw Object.assign(new Error(d.reason || 'Licencia inactiva o equipo no autorizado.'),{denied:true}); }
@@ -891,11 +861,16 @@ pyinstaller --onefile --clean --name "${safeSlug}_${opts.machineCode.slice(-4)}"
       throw new Error('No fue posible contactar al servidor Cheiron.');
     }
     window._ch_g_verify = _verify;
+    window._ch_user_access = (userEmail, profession, userName, specialty) => _verify('acceso_usuario', true, {userEmail, profession:profession||'', userName:userName||'', medicalSpecialty:specialty||''}, 'user_login');
+    window._ch_user_logout = (userEmail) => _verify('cierre_sesion', true, {userEmail:userEmail||(_C.user&&_C.user.userEmail)||''}, 'logout').catch(()=>{});
+    setInterval(()=>{ if(_C.user && _C.user.userEmail){ _verify('heartbeat_usuario', true, null, 'heartbeat').catch(()=>{}); } }, 900000);
     try{
-      await _verify('arranque_web', true);
+      await _verify('arranque_web', true, null, 'startup');
       const decoded = decodeURIComponent(escape(atob(_P)));
       document.open(); document.write(decoded); document.close();
       window._ch_g_verify = _verify;
+      window._ch_user_access = (userEmail, profession, userName, specialty) => _verify('acceso_usuario', true, {userEmail, profession:profession||'', userName:userName||'', medicalSpecialty:specialty||''}, 'user_login');
+      window._ch_user_logout = (userEmail) => _verify('cierre_sesion', true, {userEmail:userEmail||(_C.user&&_C.user.userEmail)||''}, 'logout').catch(()=>{});
     }catch(err){ _fail(err.message); }
   })();
   </script>

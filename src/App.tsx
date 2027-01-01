@@ -637,6 +637,7 @@ export default function App() {
               segments={segments}
               clients={clients}
               prompts={prompts}
+              machines={machines}
               canDelete={canAdmin}
               onRefresh={() => void loadAll()}
               onNotify={notify}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, Upload, Plus, Trash2, Monitor } from 'lucide-react';
+import { Download, Upload, Plus, Trash2, Monitor, Pencil, X } from 'lucide-react';
 import { authFetch } from '../lib/firebase.ts';
 import { formatDateTime, type ClientRow, type MachineRow } from '../types.ts';
 
@@ -38,6 +38,68 @@ export function MachinesView({
     area: '',
     description: '',
   });
+  const [editingMachine, setEditingMachine] = useState<MachineRow | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editForm, setEditForm] = useState({
+    clientId: '',
+    facilityType: '',
+    department: '',
+    area: '',
+    geoLocation: '',
+    description: '',
+    profession: '',
+    medicalSpecialty: '',
+    activeUsersEstimate: '1',
+    marketingConsent: false,
+  });
+
+  const openEditMachine = (m: MachineRow) => {
+    setEditingMachine(m);
+    setEditForm({
+      clientId: m.clientId ? String(m.clientId) : '',
+      facilityType: m.facilityType || '',
+      department: m.department || '',
+      area: m.area || '',
+      geoLocation: m.geoLocation || '',
+      description: m.description || '',
+      profession: m.profession || '',
+      medicalSpecialty: m.medicalSpecialty || '',
+      activeUsersEstimate: String(m.activeUsersEstimate || 1),
+      marketingConsent: Boolean(m.marketingConsent),
+    });
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingMachine) return;
+    setSavingEdit(true);
+    try {
+      const res = await authFetch(`/api/machines/${editingMachine.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          clientId: editForm.clientId ? Number(editForm.clientId) : null,
+          facilityType: editForm.facilityType,
+          department: editForm.department,
+          area: editForm.area,
+          geoLocation: editForm.geoLocation,
+          description: editForm.description,
+          profession: editForm.profession,
+          medicalSpecialty: editForm.medicalSpecialty,
+          activeUsersEstimate: Number(editForm.activeUsersEstimate) || 1,
+          marketingConsent: editForm.marketingConsent,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Error guardando ficha institucional');
+      onNotify(`Ficha de "${editingMachine.hostname}" actualizada.`);
+      setEditingMachine(null);
+      onRefresh();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Error', 'err');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   const downloadProbe = async () => {
     setGenerating(true);
@@ -153,7 +215,7 @@ export function MachinesView({
               Generar sonda de análisis de hardware
             </h3>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Descarga un paquete listo para ejecutar en el sistema elegido (lanzador doble clic <span className="font-mono">.cmd</span> en Windows, <span className="font-mono">.command</span> en macOS o <span className="font-mono">.sh</span> ejecutable en Linux). Cifra los datos del procesador y los envía a Cheiron o genera un archivo <span className="font-mono">.chp</span> para importación manual.
+              La sonda es automática y solo recopila <strong>características técnicas</strong> (ID único del procesador, sistema operativo, modelo de CPU, RAM y arquitectura) y las envía cifradas a Cheiron (o genera un archivo <span className="font-mono">.chp</span>). Los datos de centro, departamento, área y perfil profesional se capturan aquí desde HTML usando <strong>Editar ficha</strong>.
             </p>
           </div>
           <div className="flex flex-wrap gap-2 shrink-0">
@@ -306,6 +368,117 @@ export function MachinesView({
         </form>
       )}
 
+      {editingMachine && (
+        <form onSubmit={handleSaveEdit} className="rounded-xl border border-[#1e3a5f]/30 bg-white p-6 space-y-4">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h3 className="font-display text-base font-semibold text-slate-900">
+                Ficha institucional del equipo: {editingMachine.hostname} ({editingMachine.machineCode})
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Completa desde HTML el centro, departamento, área y perfil profesional (sin recopilar datos de pacientes).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setEditingMachine(null)}
+              className="p-1.5 text-slate-400 hover:text-slate-700"
+              aria-label="Cerrar editor"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <select
+              value={editForm.clientId}
+              onChange={(e) => setEditForm({ ...editForm, clientId: e.target.value })}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#1e3a5f] focus:outline-none"
+            >
+              <option value="">Cliente (opcional)</option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+            <input
+              placeholder="Centro / Institución (Hospital, Clínica…)"
+              value={editForm.facilityType}
+              onChange={(e) => setEditForm({ ...editForm, facilityType: e.target.value })}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1e3a5f] focus:outline-none"
+            />
+            <input
+              placeholder="Departamento o servicio"
+              value={editForm.department}
+              onChange={(e) => setEditForm({ ...editForm, department: e.target.value })}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1e3a5f] focus:outline-none"
+            />
+            <input
+              placeholder="Área o unidad clínica"
+              value={editForm.area}
+              onChange={(e) => setEditForm({ ...editForm, area: e.target.value })}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1e3a5f] focus:outline-none"
+            />
+            <input
+              placeholder="Ubicación geográfica (ciudad / país)"
+              value={editForm.geoLocation}
+              onChange={(e) => setEditForm({ ...editForm, geoLocation: e.target.value })}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1e3a5f] focus:outline-none"
+            />
+            <input
+              placeholder="Profesión principal"
+              value={editForm.profession}
+              onChange={(e) => setEditForm({ ...editForm, profession: e.target.value })}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1e3a5f] focus:outline-none"
+            />
+            <input
+              placeholder="Especialidad clínica"
+              value={editForm.medicalSpecialty}
+              onChange={(e) => setEditForm({ ...editForm, medicalSpecialty: e.target.value })}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1e3a5f] focus:outline-none"
+            />
+            <input
+              type="number"
+              min={1}
+              max={5000}
+              placeholder="Usuarios estimados"
+              value={editForm.activeUsersEstimate}
+              onChange={(e) => setEditForm({ ...editForm, activeUsersEstimate: e.target.value })}
+              className="rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm focus:border-[#1e3a5f] focus:outline-none"
+            />
+            <input
+              placeholder="Descripción del equipo"
+              value={editForm.description}
+              onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1e3a5f] focus:outline-none"
+            />
+          </div>
+          <label className="flex items-center gap-2 text-xs text-slate-700">
+            <input
+              type="checkbox"
+              checked={editForm.marketingConsent}
+              onChange={(e) => setEditForm({ ...editForm, marketingConsent: e.target.checked })}
+              className="rounded border-slate-300"
+            />
+            <span>Consentimiento para usar perfil profesional (no datos de pacientes) en estadísticas y tips publicitarios de licencias gratuitas.</span>
+          </label>
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setEditingMachine(null)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={savingEdit}
+              className="rounded-lg bg-[#0f172a] px-4 py-2 text-sm font-medium text-white hover:bg-[#1e293b] disabled:opacity-60"
+            >
+              {savingEdit ? 'Guardando…' : 'Guardar ficha'}
+            </button>
+          </div>
+        </form>
+      )}
+
       <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
         {machines.length > 0 ? (
           <div className="overflow-x-auto">
@@ -315,9 +488,9 @@ export function MachinesView({
                   <th className="px-6 py-3 font-medium">Equipo</th>
                   <th className="px-4 py-3 font-medium">Procesador (enmascarado)</th>
                   <th className="px-4 py-3 font-medium">Propiedades</th>
-                  <th className="px-4 py-3 font-medium">Depto. / Ubicación</th>
+                  <th className="px-4 py-3 font-medium">Centro / Depto.</th>
                   <th className="px-4 py-3 font-medium text-right">Último contacto</th>
-                  {canDelete && <th className="px-6 py-3 font-medium text-right">Acciones</th>}
+                  <th className="px-6 py-3 font-medium text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -337,23 +510,36 @@ export function MachinesView({
                       {[m.osName, m.osVersion, m.architecture, m.ramGb ? `${m.ramGb} GB` : ''].filter(Boolean).join(' · ') || '—'}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">
-                      {[m.department, m.area, m.geoLocation].filter(Boolean).join(' · ') || '—'}
+                      {[m.facilityType, m.department, m.area, m.geoLocation].filter(Boolean).join(' · ') || (
+                        <span className="text-[#9a6324]">Completar en HTML</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-slate-500 text-right tabular-nums whitespace-nowrap">
                       {formatDateTime(m.lastSeenAt)}
                     </td>
-                    {canDelete && (
-                      <td className="px-6 py-3 text-right">
+                    <td className="px-6 py-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => handleDelete(m)}
-                          className="p-1.5 text-slate-400 hover:text-red-700"
-                          title="Eliminar equipo"
+                          onClick={() => openEditMachine(m)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                          title="Editar centro, departamento y perfil desde HTML"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Pencil className="w-3 h-3" />
+                          <span>Editar ficha</span>
                         </button>
-                      </td>
-                    )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(m)}
+                            className="p-1.5 text-slate-400 hover:text-red-700"
+                            title="Eliminar equipo"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>

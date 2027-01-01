@@ -293,4 +293,25 @@ export const serverSettings = pgTable('server_settings', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
-
+export const activeUserSessions = pgTable('active_user_sessions', {
+  id: serial('id').primaryKey(),
+  licenseId: integer('license_id')
+    .references(() => licenses.id, { onDelete: 'cascade' })
+    .notNull(),
+  machineId: integer('machine_id').references(() => machines.id, { onDelete: 'set null' }),
+  segmentId: integer('segment_id').references(() => codeSegments.id, { onDelete: 'set null' }),
+  userEmail: text('user_email').notNull(),
+  userName: text('user_name').notNull().default(''),
+  profession: text('profession').notNull().default(''),
+  medicalSpecialty: text('medical_specialty').notNull().default(''),
+  centerName: text('center_name').notNull().default(''),
+  department: text('department').notNull().default(''),
+  area: text('area').notNull().default(''),
+  ipAddress: text('ip_address').notNull().default(''),
+  status: text('status').notNull().default('online'), // 'online' | 'offline'
+  checkpointName: text('checkpoint_name').notNull().default('arranque'),
+  loginCount: integer('login_count').notNull().default(1),
+  connectedAt: timestamp('connected_at').defaultNow().notNull(),
+  lastHeartbeatAt: timestamp('last_heartbeat_at').defaultNow().notNull(),
+  disconnectedAt: timestamp('disconnected_at'),
+});

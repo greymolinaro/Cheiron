@@ -9,6 +9,7 @@ import QRCode from 'qrcode';
 import { Pool } from 'pg';
 import { db } from './src/db/index.ts';
 import {
+  activeUserSessions,
   adCampaigns,
   authorizedUsers,
   billingRecords,
@@ -568,16 +569,100 @@ app.post('/api/license/verify', async (req, res) => {
 
     await db.update(machines).set({ lastSeenAt: new Date(), ipAddress: ip }).where(eq(machines.id, machine.id));
 
-    const activeUsersNum = Math.max(0, Math.min(5000, Number(req.body?.activeUsers) || 0));
-    if (activeUsersNum > 0) {
+    const rawUserEmail = String(req.body?.userEmail || '').trim().toLowerCase().slice(0, 160);
+    const hasValidEmail = rawUserEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawUserEmail);
+    const rawUserName = String(req.body?.userName || '').trim().slice(0, 120);
+    const rawProfession = String(req.body?.profession || '').trim().slice(0, 100);
+    const rawSpecialty = String(req.body?.medicalSpecialty || req.body?.specialty || '').trim().slice(0, 100);
+    const sessionEvent = String(req.body?.sessionEvent || '').trim().toLowerCase();
+    const isLogout = sessionEvent === 'logout';
+
+    if (cpuMatch && hasValidEmail && (allow || isLogout)) {
+      const now = new Date();
+      const existingSession = await db
+        .select()
+        .from(activeUserSessions)
+        .where(
+          and(
+            eq(activeUserSessions.licenseId, license.id),
+            eq(activeUserSessions.userEmail, rawUserEmail),
+          ),
+        )
+        .orderBy(desc(activeUserSessions.lastHeartbeatAt))
+        .limit(1);
+
+      const centerName = machine.facilityType || '';
+      const deptName = machine.department || '';
+      const areaName = machine.area || '';
+
+      if (existingSession.length) {
+        const prev = existingSession[0];
+        const incrementLogin = sessionEvent === 'user_login' || sessionEvent === 'startup';
+        await db
+          .update(activeUserSessions)
+          .set({
+            userName: rawUserName || prev.userName,
+            profession: rawProfession || prev.profession || machine.profession,
+            medicalSpecialty: rawSpecialty || prev.medicalSpecialty || machine.medicalSpecialty,
+            centerName: centerName || prev.centerName,
+            department: deptName || prev.department,
+            area: areaName || prev.area,
+            ipAddress: ip,
+            status: isLogout ? 'offline' : 'online',
+            checkpointName: cp,
+            loginCount: incrementLogin ? prev.loginCount + 1 : prev.loginCount,
+            lastHeartbeatAt: now,
+            disconnectedAt: isLogout ? now : null,
+          })
+          .where(eq(activeUserSessions.id, prev.id));
+      } else if (!isLogout) {
+        await db.insert(activeUserSessions).values({
+          licenseId: license.id,
+          machineId: machine.id,
+          segmentId: segment.id,
+          userEmail: rawUserEmail,
+          userName: rawUserName,
+          profession: rawProfession || machine.profession,
+          medicalSpecialty: rawSpecialty || machine.medicalSpecialty,
+          centerName,
+          department: deptName,
+          area: areaName,
+          ipAddress: ip,
+          status: 'online',
+          checkpointName: cp,
+          loginCount: 1,
+          connectedAt: now,
+          lastHeartbeatAt: now,
+        });
+      }
+
+      const onlineCutoff = new Date(Date.now() - 15 * 60 * 1000);
+      const liveRows = await db
+        .select({ id: activeUserSessions.id })
+        .from(activeUserSessions)
+        .where(
+          and(
+            eq(activeUserSessions.licenseId, license.id),
+            eq(activeUserSessions.status, 'online'),
+            gte(activeUserSessions.lastHeartbeatAt, onlineCutoff),
+          ),
+        );
       await db
         .update(licenses)
-        .set({ loggedUsersCount: activeUsersNum, updatedAt: new Date() })
+        .set({ loggedUsersCount: liveRows.length, updatedAt: now })
         .where(eq(licenses.id, license.id));
+    } else {
+      const activeUsersNum = Math.max(0, Math.min(5000, Number(req.body?.activeUsers) || 0));
+      if (activeUsersNum > 0) {
+        await db
+          .update(licenses)
+          .set({ loggedUsersCount: activeUsersNum, updatedAt: new Date() })
+          .where(eq(licenses.id, license.id));
+      }
     }
 
     // Serve targeted advertising tips ONLY to free/open licenses!
-    const serveAds = allow && license.planType === 'free' && license.adsEnabled;
+    const serveAds = allow && !isLogout && license.planType === 'free' && license.adsEnabled;
     let adsPayload: Array<{
       id: number;
       title: string;
@@ -1288,6 +1373,104 @@ app.patch('/api/admin/ads/:id/status', requireAuth, requireRole(['owner', 'admin
     res.json({ ad: updated[0] });
   } catch (error) {
     sendDbError(res, error, 'Error actualizando la campaña publicitaria.');
+  }
+});
+
+// Live connected users & audience analytics for ad commercialization
+app.get('/api/admin/active-users', requireAuth, requireRole(['owner', 'admin']), async (_req: AuthRequest, res) => {
+  try {
+    const windowMinutes = 15;
+    const cutoffMs = Date.now() - windowMinutes * 60 * 1000;
+
+    const rows = await db
+      .select({
+        session: activeUserSessions,
+        licenseKey: licenses.licenseKey,
+        planType: licenses.planType,
+        machineCode: machines.machineCode,
+        hostname: machines.hostname,
+        segmentName: codeSegments.name,
+      })
+      .from(activeUserSessions)
+      .innerJoin(licenses, eq(activeUserSessions.licenseId, licenses.id))
+      .leftJoin(machines, eq(activeUserSessions.machineId, machines.id))
+      .leftJoin(codeSegments, eq(activeUserSessions.segmentId, codeSegments.id))
+      .orderBy(desc(activeUserSessions.lastHeartbeatAt))
+      .limit(200);
+
+    const byProfessionMap = new Map<string, { online: number; total: number }>();
+    const bySpecialtyMap = new Map<string, { online: number; total: number }>();
+    const byCenterMap = new Map<string, { online: number; total: number }>();
+    const uniqueOnlineEmails = new Set<string>();
+    let onlineCount = 0;
+    let freeOnlineCount = 0;
+
+    const bump = (map: Map<string, { online: number; total: number }>, key: string, isOnline: boolean) => {
+      const cleanKey = key.trim() || 'No especificado';
+      const entry = map.get(cleanKey) || { online: 0, total: 0 };
+      entry.total += 1;
+      if (isOnline) entry.online += 1;
+      map.set(cleanKey, entry);
+    };
+
+    const sessions = rows.map((r) => {
+      const s = r.session;
+      const isOnlineNow =
+        s.status === 'online' && new Date(s.lastHeartbeatAt).getTime() >= cutoffMs;
+      if (isOnlineNow) {
+        onlineCount += 1;
+        uniqueOnlineEmails.add(s.userEmail.toLowerCase());
+        if (r.planType === 'free') freeOnlineCount += 1;
+      }
+      bump(byProfessionMap, s.profession, isOnlineNow);
+      bump(bySpecialtyMap, s.medicalSpecialty, isOnlineNow);
+      bump(byCenterMap, s.centerName || s.department, isOnlineNow);
+      return {
+        id: s.id,
+        licenseId: s.licenseId,
+        licenseKey: r.licenseKey,
+        planType: r.planType,
+        machineId: s.machineId,
+        machineCode: r.machineCode || '—',
+        hostname: r.hostname || '—',
+        segmentName: r.segmentName || '—',
+        userEmail: s.userEmail,
+        userName: s.userName,
+        profession: s.profession,
+        medicalSpecialty: s.medicalSpecialty,
+        centerName: s.centerName,
+        department: s.department,
+        area: s.area,
+        ipAddress: s.ipAddress,
+        status: s.status,
+        isOnlineNow,
+        checkpointName: s.checkpointName,
+        loginCount: s.loginCount,
+        connectedAt: s.connectedAt,
+        lastHeartbeatAt: s.lastHeartbeatAt,
+        disconnectedAt: s.disconnectedAt,
+      };
+    });
+
+    const toSortedList = (map: Map<string, { online: number; total: number }>) =>
+      Array.from(map.entries())
+        .map(([label, counts]) => ({ label, ...counts }))
+        .sort((a, b) => b.online - a.online || b.total - a.total)
+        .slice(0, 12);
+
+    res.json({
+      windowMinutes,
+      onlineCount,
+      uniqueOnlineEmails: uniqueOnlineEmails.size,
+      freeOnlineCount,
+      totalSessions: sessions.length,
+      byProfession: toSortedList(byProfessionMap),
+      bySpecialty: toSortedList(bySpecialtyMap),
+      byCenter: toSortedList(byCenterMap),
+      sessions,
+    });
+  } catch (error) {
+    sendDbError(res, error, 'Error cargando usuarios conectados en tiempo real.');
   }
 });
 
@@ -2092,6 +2275,29 @@ app.post('/api/segments/:id/apply-prompt', requireAuth, requireRole(['owner', 'a
       return;
     }
 
+    const machineId = req.body?.machineId ? Number(req.body.machineId) : null;
+    let boundMachine: { machineCode: string; cpuIdHash: string } | null = null;
+    if (machineId) {
+      if (!Number.isInteger(machineId)) {
+        res.status(400).json({ error: 'ID de equipo sondeado inválido.' });
+        return;
+      }
+      const mRows = await db
+        .select({ machineCode: machines.machineCode, cpuIdHash: machines.cpuIdHash })
+        .from(machines)
+        .where(eq(machines.id, machineId))
+        .limit(1);
+      if (!mRows.length) {
+        res.status(404).json({ error: 'Equipo sondeado no encontrado.' });
+        return;
+      }
+      boundMachine = mRows[0];
+    }
+
+    const serverCheckIntervalMinutes = Math.max(
+      1,
+      Math.min(1440, Number(req.body?.serverCheckIntervalMinutes) || 15),
+    );
     const checkpoints = safeParseCheckpoints(seg.verificationCheckpoints);
     const transformed = await transformSourceWithPrompt({
       language: seg.language,
@@ -2100,6 +2306,9 @@ app.post('/api/segments/:id/apply-prompt', requireAuth, requireRole(['owner', 'a
       sourceCode: seg.originalSource,
       checkpoints,
       obfuscationLevel: seg.obfuscationLevel,
+      cpuIdHash: boundMachine?.cpuIdHash,
+      machineCode: boundMachine?.machineCode,
+      serverCheckIntervalSeconds: serverCheckIntervalMinutes * 60,
     });
 
     const updated = await db
@@ -2112,7 +2321,14 @@ app.post('/api/segments/:id/apply-prompt', requireAuth, requireRole(['owner', 'a
       .where(eq(codeSegments.id, id))
       .returning();
 
-    res.json({ segment: updated[0], protectedSource: transformed, promptUsed: promptRow.name });
+    res.json({
+      segment: updated[0],
+      protectedSource: transformed,
+      promptUsed: promptRow.name,
+      boundMachineCode: boundMachine?.machineCode || null,
+      cpuIdHashShort: boundMachine ? boundMachine.cpuIdHash.slice(0, 12) : null,
+      serverCheckIntervalMinutes,
+    });
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Error aplicando el prompt de protección.';
     console.error('Prompt transform error:', error);
@@ -2286,6 +2502,53 @@ app.post('/api/machines/manual', requireAuth, requireRole(['owner', 'admin', 'op
     res.status(201).json({ machine: inserted[0] });
   } catch (error) {
     sendDbError(res, error, 'Error registrando el equipo.');
+  }
+});
+
+app.patch('/api/machines/:id', requireAuth, requireRole(['owner', 'admin', 'operator']), async (req: AuthRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: 'ID inválido.' });
+      return;
+    }
+    const existing = await db.select().from(machines).where(eq(machines.id, id)).limit(1);
+    if (!existing.length) {
+      res.status(404).json({ error: 'Equipo no encontrado.' });
+      return;
+    }
+    const b = req.body ?? {};
+    const nextClientId =
+      b.clientId === null || b.clientId === ''
+        ? null
+        : b.clientId !== undefined && Number.isInteger(Number(b.clientId))
+          ? Number(b.clientId)
+          : existing[0].clientId;
+    const nextUsersEst =
+      b.activeUsersEstimate !== undefined
+        ? Math.max(1, Math.min(5000, Number(b.activeUsersEstimate) || 1))
+        : existing[0].activeUsersEstimate;
+
+    const updated = await db
+      .update(machines)
+      .set({
+        clientId: nextClientId,
+        facilityType: b.facilityType !== undefined ? String(b.facilityType).trim().slice(0, 140) : existing[0].facilityType,
+        department: b.department !== undefined ? String(b.department).trim().slice(0, 120) : existing[0].department,
+        area: b.area !== undefined ? String(b.area).trim().slice(0, 120) : existing[0].area,
+        geoLocation: b.geoLocation !== undefined ? String(b.geoLocation).trim().slice(0, 140) : existing[0].geoLocation,
+        description: b.description !== undefined ? String(b.description).trim().slice(0, 260) : existing[0].description,
+        profession: b.profession !== undefined ? String(b.profession).trim().slice(0, 100) : existing[0].profession,
+        medicalSpecialty: b.medicalSpecialty !== undefined ? String(b.medicalSpecialty).trim().slice(0, 100) : existing[0].medicalSpecialty,
+        marketingConsent: b.marketingConsent !== undefined ? Boolean(b.marketingConsent) : existing[0].marketingConsent,
+        activeUsersEstimate: nextUsersEst,
+      })
+      .where(eq(machines.id, id))
+      .returning();
+
+    res.json({ machine: updated[0] });
+  } catch (error) {
+    sendDbError(res, error, 'Error actualizando la ficha institucional del equipo.');
   }
 });
 

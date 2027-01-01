@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Copy, ExternalLink, PauseCircle, XCircle, Megaphone } from 'lucide-react';
+import { CheckCircle2, Copy, ExternalLink, PauseCircle, XCircle, Megaphone, RefreshCw, Radio } from 'lucide-react';
 import { authFetch } from '../lib/firebase.ts';
 import {
   formatAdFormatLabel,
   formatDateTime,
   formatMoney,
+  type ActiveUsersSummaryResponse,
   type AdCampaignRow,
 } from '../types.ts';
 
@@ -34,6 +35,7 @@ function formatApprovalLabel(status: string): string {
 
 export function AdsAdminView({ onNotify }: AdsAdminViewProps) {
   const [ads, setAds] = useState<AdCampaignRow[]>([]);
+  const [audience, setAudience] = useState<ActiveUsersSummaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<AdFilter>('all');
   const [updatingId, setUpdatingId] = useState<number | null>(null);
@@ -41,12 +43,19 @@ export function AdsAdminView({ onNotify }: AdsAdminViewProps) {
   const loadAds = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await authFetch('/api/admin/ads');
-      if (!res.ok) return;
-      const data = await res.json();
-      setAds(data.ads ?? []);
+      const [adsRes, audRes] = await Promise.all([
+        authFetch('/api/admin/ads'),
+        authFetch('/api/admin/active-users'),
+      ]);
+      if (adsRes.ok) {
+        const data = await adsRes.json();
+        setAds(data.ads ?? []);
+      }
+      if (audRes.ok) {
+        setAudience(await audRes.json());
+      }
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Error cargando campañas publicitarias.', 'err');
+      onNotify(err instanceof Error ? err.message : 'Error cargando campañas y audiencia.', 'err');
     } finally {
       setLoading(false);
     }
@@ -148,6 +157,131 @@ export function AdsAdminView({ onNotify }: AdsAdminViewProps) {
             <span>Abrir página</span>
           </a>
         </div>
+      </div>
+
+      {/* Live connected users & ad audience panel */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Radio className="w-4 h-4 text-[#1e3a5f]" />
+              <h3 className="font-display text-base font-semibold text-slate-900">
+                Audiencia conectada en tiempo real
+              </h3>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Usuarios reportados por el software protegido al iniciar sesión y en cada latido periódico (correo, nombre y profesión; ventana activa: {audience?.windowMinutes ?? 15} min).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadAds()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Actualizar audiencia</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 border-t border-b border-slate-100 py-4">
+          <div>
+            <p className="text-xs text-slate-500">Conectados ahora</p>
+            <p className="text-2xl font-semibold text-slate-900 tabular-nums mt-0.5">
+              {audience?.onlineCount ?? 0}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-slate-500">Usuarios únicos en línea</p>
+            <p className="text-2xl font-semibold text-slate-900 tabular-nums mt-0.5">
+              {audience?.uniqueOnlineEmails ?? 0}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-slate-500">En licencias gratuitas</p>
+            <p className="text-2xl font-semibold text-[#1e3a5f] tabular-nums mt-0.5">
+              {audience?.freeOnlineCount ?? 0}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs text-slate-500">Sesiones registradas</p>
+            <p className="text-2xl font-semibold text-slate-900 tabular-nums mt-0.5">
+              {audience?.totalSessions ?? 0}
+            </p>
+          </div>
+        </div>
+
+        {audience && (audience.byProfession.length > 0 || audience.bySpecialty.length > 0 || audience.byCenter.length > 0) && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
+            {[
+              { title: 'Por profesión', rows: audience.byProfession },
+              { title: 'Por especialidad', rows: audience.bySpecialty },
+              { title: 'Por centro / depto.', rows: audience.byCenter },
+            ].map((col) => (
+              <div key={col.title} className="space-y-2">
+                <p className="font-medium text-slate-700">{col.title}</p>
+                <div className="space-y-1.5">
+                  {col.rows.slice(0, 5).map((item) => (
+                    <div key={item.label} className="flex items-center justify-between gap-2 text-slate-600">
+                      <span className="truncate">{item.label}</span>
+                      <span className="font-mono tabular-nums whitespace-nowrap text-slate-900">
+                        {item.online} <span className="text-slate-400">/ {item.total}</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {audience && audience.sessions.length > 0 ? (
+          <div className="overflow-x-auto border-t border-slate-100 pt-3">
+            <table className="w-full text-xs">
+              <thead className="text-left text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="py-2 pr-4 font-medium">Usuario / Correo</th>
+                  <th className="py-2 px-3 font-medium">Profesión</th>
+                  <th className="py-2 px-3 font-medium">Centro / Depto.</th>
+                  <th className="py-2 px-3 font-medium">Equipo / Plan</th>
+                  <th className="py-2 px-3 font-medium">Estado</th>
+                  <th className="py-2 pl-3 font-medium text-right">Último latido</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {audience.sessions.slice(0, 15).map((s) => (
+                  <tr key={s.id} className="hover:bg-slate-50/70">
+                    <td className="py-2 pr-4">
+                      <p className="font-medium text-slate-900">{s.userName || s.userEmail}</p>
+                      <p className="font-mono text-slate-500">{s.userEmail}</p>
+                    </td>
+                    <td className="py-2 px-3 text-slate-700">
+                      {s.profession || '—'}
+                      {s.medicalSpecialty ? ` · ${s.medicalSpecialty}` : ''}
+                    </td>
+                    <td className="py-2 px-3 text-slate-600">
+                      {[s.centerName, s.department].filter(Boolean).join(' · ') || '—'}
+                    </td>
+                    <td className="py-2 px-3 font-mono text-slate-600 whitespace-nowrap">
+                      {s.machineCode} · {s.planType === 'free' ? 'Gratuita' : 'Pago'}
+                    </td>
+                    <td className="py-2 px-3 font-medium whitespace-nowrap">
+                      <span className={s.isOnlineNow ? 'text-emerald-700' : 'text-slate-500'}>
+                        {s.isOnlineNow ? 'En línea' : 'Desconectado'}
+                      </span>
+                    </td>
+                    <td className="py-2 pl-3 font-mono text-slate-500 text-right tabular-nums whitespace-nowrap">
+                      {formatDateTime(s.lastHeartbeatAt)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-500 border-t border-slate-100 pt-3">
+            Aún no hay sesiones reportadas. Cuando una aplicación compilada invoque <span className="font-mono">_ch_user_access</span> (o <span className="font-mono">window._ch_user_access</span>), los usuarios aparecerán aquí al instante.
+          </p>
+        )}
       </div>
 
       {/* Filter tabs */}

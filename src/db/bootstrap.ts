@@ -312,6 +312,27 @@ const SCHEMA_DDL_STATEMENTS: string[] = [
     "updated_by_email" text DEFAULT 'system' NOT NULL,
     "updated_at" timestamp DEFAULT now() NOT NULL
   );`,
+
+  `CREATE TABLE IF NOT EXISTS "active_user_sessions" (
+    "id" serial PRIMARY KEY NOT NULL,
+    "license_id" integer NOT NULL REFERENCES "licenses"("id") ON DELETE CASCADE,
+    "machine_id" integer REFERENCES "machines"("id") ON DELETE SET NULL,
+    "segment_id" integer REFERENCES "code_segments"("id") ON DELETE SET NULL,
+    "user_email" text NOT NULL,
+    "user_name" text DEFAULT '' NOT NULL,
+    "profession" text DEFAULT '' NOT NULL,
+    "medical_specialty" text DEFAULT '' NOT NULL,
+    "center_name" text DEFAULT '' NOT NULL,
+    "department" text DEFAULT '' NOT NULL,
+    "area" text DEFAULT '' NOT NULL,
+    "ip_address" text DEFAULT '' NOT NULL,
+    "status" text DEFAULT 'online' NOT NULL,
+    "checkpoint_name" text DEFAULT 'arranque' NOT NULL,
+    "login_count" integer DEFAULT 1 NOT NULL,
+    "connected_at" timestamp DEFAULT now() NOT NULL,
+    "last_heartbeat_at" timestamp DEFAULT now() NOT NULL,
+    "disconnected_at" timestamp
+  );`,
 ];
 
 export interface BootstrapResult {

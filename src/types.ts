@@ -440,3 +440,42 @@ export function formatDateTime(iso?: string | null): string {
     minute: '2-digit',
   });
 }
+
+export interface ActiveUserSessionRow {
+  id: number;
+  licenseId: number;
+  licenseKey: string;
+  planType: string;
+  machineId: number | null;
+  machineCode: string;
+  hostname: string;
+  segmentName: string;
+  userEmail: string;
+  userName: string;
+  profession: string;
+  medicalSpecialty: string;
+  centerName: string;
+  department: string;
+  area: string;
+  ipAddress: string;
+  status: string;
+  isOnlineNow: boolean;
+  checkpointName: string;
+  loginCount: number;
+  connectedAt: string;
+  lastHeartbeatAt: string;
+  disconnectedAt: string | null;
+}
+
+export interface ActiveUsersSummaryResponse {
+  windowMinutes: number;
+  onlineCount: number;
+  uniqueOnlineEmails: number;
+  freeOnlineCount: number;
+  totalSessions: number;
+  byProfession: Array<{ label: string; online: number; total: number }>;
+  bySpecialty: Array<{ label: string; online: number; total: number }>;
+  byCenter: Array<{ label: string; online: number; total: number }>;
+  sessions: ActiveUserSessionRow[];
+}
+

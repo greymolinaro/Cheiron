@@ -5,6 +5,7 @@ import {
   formatDateTime,
   formatLanguageLabel,
   type ClientRow,
+  type MachineRow,
   type PromptRow,
   type SegmentRow,
 } from '../types.ts';
@@ -13,6 +14,7 @@ interface SegmentsViewProps {
   segments: SegmentRow[];
   clients: ClientRow[];
   prompts: PromptRow[];
+  machines: MachineRow[];
   canDelete: boolean;
   onRefresh: () => void;
   onNotify: (message: string, type?: 'ok' | 'err') => void;
@@ -28,6 +30,7 @@ export function SegmentsView({
   segments,
   clients,
   prompts,
+  machines,
   canDelete,
   onRefresh,
   onNotify,
@@ -36,6 +39,8 @@ export function SegmentsView({
   const [selectedId, setSelectedId] = useState<number | null>(segments[0]?.id ?? null);
   const [saving, setSaving] = useState(false);
   const [hardeningId, setHardeningId] = useState<number | null>(null);
+  const [selectedMachineId, setSelectedMachineId] = useState('');
+  const [serverCheckMinutes, setServerCheckMinutes] = useState(15);
   const [form, setForm] = useState({
     name: '',
     language: 'python',
@@ -113,11 +118,20 @@ export function SegmentsView({
     try {
       const res = await authFetch(`/api/segments/${seg.id}/apply-prompt`, {
         method: 'POST',
-        body: JSON.stringify({ promptId: seg.promptId }),
+        body: JSON.stringify({
+          promptId: seg.promptId,
+          machineId: selectedMachineId ? Number(selectedMachineId) : null,
+          serverCheckIntervalMinutes: serverCheckMinutes,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'No se pudo transformar el código');
-      onNotify(`Prompt "${data.promptUsed}" aplicado correctamente.`);
+      const boundNote = data.boundMachineCode
+        ? ` vinculado al equipo ${data.boundMachineCode} (SHA256: ${data.cpuIdHashShort}…)`
+        : '';
+      onNotify(
+        `Prompt "${data.promptUsed}" aplicado${boundNote} · revalidación servidor cada ${data.serverCheckIntervalMinutes} min.`,
+      );
       onRefresh();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Error aplicando prompt', 'err');
@@ -341,6 +355,42 @@ export function SegmentsView({
                     </button>
                   )}
                 </div>
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                <div className="md:col-span-8">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Equipo sondeado cuyo ID de procesador se enviará al prompt
+                  </label>
+                  <select
+                    value={selectedMachineId}
+                    onChange={(e) => setSelectedMachineId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-[#1e3a5f] focus:outline-none"
+                  >
+                    <option value="">Sin fijar aún (usar hash al compilar la licencia)</option>
+                    {machines.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.hostname} ({m.machineCode}) · SHA256: {m.cpuIdHashShort}…
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="md:col-span-4">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Comparación remota servidor (min)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={1440}
+                    value={serverCheckMinutes}
+                    onChange={(e) => setServerCheckMinutes(Math.max(1, Number(e.target.value) || 15))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs tabular-nums focus:border-[#1e3a5f] focus:outline-none"
+                  />
+                </div>
+                <p className="md:col-span-12 text-[11px] text-slate-500">
+                  El código modificado lee el procesador en cada arranque y punto crítico para compararlo <strong>localmente</strong> contra el hash del sondaje, y consulta al <strong>servidor</strong> con menor frecuencia (cada {serverCheckMinutes} min).
+                </p>
               </div>
 
               <div className="text-xs text-slate-600">
